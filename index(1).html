@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>body{margin:0}[hidden]{display:none!important}</style>
+<title>Clean Plate</title>
+<meta name="claude:search" content="Object remover for photos. Open a picture, brush or lasso the thing you don't want, and it is filled in from the surrounding photo, all inside your browser. A plain retouching-desk layout with a red marking pencil. Also known as magic eraser or object eraser.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* layout: slim title bar, tool column beside a large photo table, short notes underneath */
+:root{--bg:#e7eaea;--panel:#f8f9f9;--ink:#151a1d;--soft:#545e63;--line:#c3caca;--table:#cfd4d4;--pencil:#d92d20;--go:#1d44b8;--on-go:#fff;--font:"Schibsted Grotesk","Segoe UI",Helvetica,Arial,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#171a1c;--panel:#21262a;--ink:#e9edee;--soft:#a3adb2;--line:#394146;--table:#0f1213;--pencil:#ff5a4c;--go:#8aa6ff;--on-go:#0c1230;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#171a1c;--panel:#21262a;--ink:#e9edee;--soft:#a3adb2;--line:#394146;--table:#0f1213;--pencil:#ff5a4c;--go:#8aa6ff;--on-go:#0c1230;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--font)}
+.wrap{max-width:1240px;margin:0 auto;padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;margin-bottom:16px}
+h1{margin:0;font-size:34px;line-height:1;font-weight:800;letter-spacing:-.025em}
+header p{margin:8px 0 0;color:var(--soft)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{font:500 14px var(--font);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:9px 14px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ink)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+button[aria-pressed="true"]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+#remove{background:var(--go);border-color:var(--go);color:var(--on-go);font-weight:700;font-size:17px;padding:13px}
+.desk{display:grid;grid-template-columns:200px minmax(0,1fr);gap:14px;align-items:start}
+aside{display:flex;flex-direction:column;gap:16px}
+.group{display:flex;flex-direction:column;gap:6px}
+.group button{text-align:left}
+#remove{text-align:center}
+label{display:flex;justify-content:space-between;font-weight:500;font-size:13px}
+select{width:100%;font:14px var(--font);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:8px}
+small{display:block;margin-top:4px;color:var(--soft);font-size:12px;line-height:1.4}
+label output{color:var(--soft);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--go);margin:0}
+.table{background:var(--table);border-radius:4px;position:relative;min-width:0}
+#scroll{overflow:auto;height:min(68vh,680px);display:flex;padding:14px}
+#board{position:relative;margin:auto;flex:none;box-shadow:0 1px 3px #0005}
+#board canvas{display:block;width:100%;height:100%}
+#marks,#lasso{position:absolute;inset:0;touch-action:none}
+#marks{opacity:.55;cursor:crosshair}
+#lasso{pointer-events:none}
+#ring{position:fixed;border:1.5px solid #fff;box-shadow:0 0 0 1px #000a;border-radius:50%;pointer-events:none;transform:translate(-50%,-50%);z-index:5}
+#busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#0008;color:#fff;z-index:3;border-radius:4px}
+#busy div{text-align:center;width:min(280px,80%)}
+progress{width:100%;accent-color:#fff}
+#status{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;margin:8px 0 0;font-size:13px;color:var(--soft)}
+.notes{margin-top:36px;border-top:2px solid var(--ink);padding-top:16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.notes h2{font-size:16px;margin:0 0 4px}
+.notes p{margin:0;color:var(--soft)}
+footer{margin-top:28px;font-size:13px;color:var(--soft)}
+@media (max-width:760px){
+ .desk{grid-template-columns:minmax(0,1fr)}
+ .table-col{order:-1}
+ .group.tools{flex-direction:row;flex-wrap:wrap}
+ #scroll{height:56vh;padding:8px}
+ .notes{grid-template-columns:1fr;gap:16px}
+}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>Clean Plate</h1>
+    <p>Mark the thing you don't want in your photo, and we'll paint it out.</p>
+  </div>
+  <div class="row">
+    <button id="open">Open a photo</button>
+    <button id="save">Download</button>
+    <input id="file" type="file" accept="image/*" hidden>
+  </div>
+</header>
+
+<main class="desk">
+  <aside>
+    <div class="group tools" role="group" aria-label="Tools">
+      <button data-tool="brush" aria-pressed="true">Brush over it</button>
+      <button data-tool="lasso" aria-pressed="false">Draw around it</button>
+      <button data-tool="unmark" aria-pressed="false">Unmark</button>
+      <button data-tool="move" aria-pressed="false">Move photo</button>
+    </div>
+    <div><label for="size">Brush size <output id="sizeOut"></output></label><input id="size" type="range" min="6" max="120" value="34"></div>
+    <div><label for="zoom">Zoom <output id="zoomOut"></output></label><input id="zoom" type="range" min="100" max="400" step="10" value="100"></div>
+    <div id="methodBox" hidden><label for="method">Fill method</label>
+      <select id="method"><option value="ai">AI model (people, busy scenes)</option><option value="quick">Quick (sand, sky, walls)</option></select>
+      <small>The AI model is about 200 MB and downloads the first time you use it.</small></div>
+    <div class="group">
+      <button id="remove">Remove it</button>
+      <button id="undo" disabled>Undo</button>
+      <button id="clear">Clear marks</button>
+      <button id="peek" disabled>Hold to see original</button>
+    </div>
+  </aside>
+  <div class="table-col" style="min-width:0">
+    <div class="table" id="table">
+      <div id="scroll"><div id="board"><canvas id="photo"></canvas><canvas id="marks" aria-label="Photo. Paint over the object to remove."></canvas><canvas id="lasso"></canvas></div></div>
+      <div id="busy" hidden><div><p id="busyText">Filling the gap…</p><progress id="bar" max="1" value="0"></progress><p><button id="cancel">Cancel</button></p></div></div>
+    </div>
+    <p id="status"><span id="msg" role="status"></span><span id="info"></span></p>
+  </div>
+</main>
+
+<section class="notes">
+  <div><h2>Take the shadow too</h2><p>If the object casts a shadow or a reflection, mark that as well. A leftover shadow is what gives an edit away.</p></div>
+  <div><h2>Go a piece at a time</h2><p>Several things to remove? Do them one by one. If a patch looks off, mark just that spot and remove it again.</p></div>
+  <div><h2>Know where it struggles</h2><p>Sand, grass, sky, water and walls come out well. It can't invent a face or the hidden half of a building.</p></div>
+</section>
+<footer>Your photo stays on your device. Nothing is uploaded.</footer>
+</div>
+<div id="ring" hidden></div>
+
+<script type="text/js-worker" id="engine">
+const R=3;
+function shrink(img,mask,w,h,nw,nh){
+  const out=new Float32Array(nw*nh*3),m=new Uint8Array(nw*nh),sx=w/nw,sy=h/nh;
+  for(let y=0;y<nh;y++)for(let x=0;x<nw;x++){
+    const x0=Math.floor(x*sx),x1=Math.max(x0+1,Math.min(w,Math.floor((x+1)*sx))),y0=Math.floor(y*sy),y1=Math.max(y0+1,Math.min(h,Math.floor((y+1)*sy)));
+    let r=0,g=0,b=0,n=0,hole=0;
+    for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){const k=j*w+i;if(mask[k]){hole=1;continue}r+=img[k*3];g+=img[k*3+1];b+=img[k*3+2];n++}
+    const k=y*nw+x;m[k]=hole;
+    if(n){out[k*3]=r/n;out[k*3+1]=g/n;out[k*3+2]=b/n}
+  }
+  return{img:out,mask:m,w:nw,h:nh};
+}
+function prepare(L){
+  const{mask,w,h}=L,I=new Int32Array((w+1)*(h+1));
+  for(let y=0;y<h;y++){let s=0;for(let x=0;x<w;x++){s+=mask[y*w+x];I[(y+1)*(w+1)+x+1]=I[y*(w+1)+x+1]+s}}
+  const sum=(x0,y0,x1,y1)=>I[y1*(w+1)+x1]-I[y0*(w+1)+x1]-I[y1*(w+1)+x0]+I[y0*(w+1)+x0];
+  const valid=new Uint8Array(w*h),targets=[],sources=[];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const near=sum(Math.max(0,x-R),Math.max(0,y-R),Math.min(w,x+R+1),Math.min(h,y+R+1));
+    if(near)targets.push(y*w+x);
+    else if(x>=R&&y>=R&&x<w-R&&y<h-R){valid[y*w+x]=1;sources.push(y*w+x)}
+  }
+  Object.assign(L,{valid,targets,sources});
+  return L;
+}
+function onion(L){
+  const{img,mask,w,h}=L,done=new Uint8Array(w*h);let left=[];
+  for(let k=0;k<w*h;k++){if(mask[k])left.push(k);else done[k]=1}
+  while(left.length){
+    const next=[],filled=[];
+    for(const k of left){
+      const x=k%w,y=(k/w)|0;let r=0,g=0,b=0,n=0;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=w||Y>=h)continue;const j=Y*w+X;if(done[j]){r+=img[j*3];g+=img[j*3+1];b+=img[j*3+2];n++}}
+      if(n){img[k*3]=r/n;img[k*3+1]=g/n;img[k*3+2]=b/n;filled.push(k)}else next.push(k);
+    }
+    if(!filled.length)break;
+    for(const k of filled)done[k]=1;left=next;
+  }
+}
+function dist(L,p,q,best){
+  const{img,w,h}=L,px=p%w,py=(p/w)|0;
+  const x0=Math.max(-R,-px),x1=Math.min(R,w-1-px),y0=Math.max(-R,-py),y1=Math.min(R,h-1-py);
+  const n=(x1-x0+1)*(y1-y0+1),lim=best*n;let s=0;
+  for(let dy=y0;dy<=y1;dy++){
+    let a=(p+dy*w+x0)*3,b=(q+dy*w+x0)*3;
+    for(let dx=x0;dx<=x1;dx++,a+=3,b+=3){const r=img[a]-img[b],g=img[a+1]-img[b+1],c=img[a+2]-img[b+2];s+=r*r+g*g+c*c}
+    if(s>=lim)return Infinity;
+  }
+  return s/n;
+}
+const pick=L=>L.sources[(Math.random()*L.sources.length)|0];
+function search(L,nnf,d,pass){
+  const{w,h,targets,valid}=L,n=targets.length,back=pass&1,step=back?-1:1;
+  for(let t=0;t<n;t++){
+    const p=targets[back?n-1-t:t],px=p%w,py=(p/w)|0;
+    let bq=nnf[p],bd=d[p];
+    const attempt=q=>{if(q===bq||!valid[q])return;const v=dist(L,p,q,bd);if(v<bd){bd=v;bq=q}};
+    if(px-step>=0&&px-step<w&&nnf[p-step]>=0)attempt(nnf[p-step]+step);
+    if(py-step>=0&&py-step<h&&nnf[p-step*w]>=0)attempt(nnf[p-step*w]+step*w);
+    for(let rad=Math.max(w,h);rad>=1;rad>>=1){
+      const x=(bq%w)+((Math.random()*(2*rad+1))|0)-rad,y=((bq/w)|0)+((Math.random()*(2*rad+1))|0)-rad;
+      if(x>=0&&y>=0&&x<w&&y<h)attempt(y*w+x);
+    }
+    nnf[p]=bq;d[p]=bd;
+  }
+}
+function scaleOf(L,d,q){
+  const s=[],t=L.targets,st=Math.max(1,(t.length/600)|0);
+  for(let i=0;i<t.length;i+=st)if(isFinite(d[t[i]]))s.push(d[t[i]]);
+  s.sort((a,b)=>a-b);return Math.max(20,s[(s.length*q)|0]||20);
+}
+function vote(L,nnf,d,q){
+  const{img,mask,w,h,targets}=L,acc=new Float32Array(w*h*3),sum=new Float32Array(w*h),sig=scaleOf(L,d,q);
+  for(const p of targets){
+    const px=p%w,py=(p/w)|0,s=nnf[p],wt=Math.exp(-d[p]/sig)+1e-6;
+    for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){
+      const x=px+dx,y=py+dy;if(x<0||y<0||x>=w||y>=h)continue;
+      const k=y*w+x;if(!mask[k])continue;
+      const j=(s+dy*w+dx)*3;
+      acc[k*3]+=img[j]*wt;acc[k*3+1]+=img[j+1]*wt;acc[k*3+2]+=img[j+2]*wt;sum[k]+=wt;
+    }
+  }
+  for(let k=0;k<w*h;k++)if(sum[k]){img[k*3]=acc[k*3]/sum[k];img[k*3+1]=acc[k*3+1]/sum[k];img[k*3+2]=acc[k*3+2]/sum[k]}
+}
+/* smoothly spread the edge colour mismatch across the hole (push-pull) */
+function spread(val,wt,w,h){
+  if(w<=1&&h<=1)return val;
+  const nw=(w+1)>>1,nh=(h+1)>>1,v=new Float32Array(nw*nh*3),a=new Float32Array(nw*nh);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const k=y*w+x;if(!wt[k])continue;const j=(y>>1)*nw+(x>>1);a[j]+=wt[k];for(let c=0;c<3;c++)v[j*3+c]+=val[k*3+c]*wt[k]}
+  for(let j=0;j<nw*nh;j++){if(a[j]){for(let c=0;c<3;c++)v[j*3+c]/=a[j];a[j]=Math.min(1,a[j])}}
+  spread(v,a,nw,nh);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const k=y*w+x;if(wt[k]>=1)continue;
+    const fx=Math.max(0,Math.min(nw-1,x/2-.25)),fy=Math.max(0,Math.min(nh-1,y/2-.25)),x0=fx|0,y0=fy|0,x1=Math.min(nw-1,x0+1),y1=Math.min(nh-1,y0+1),tx=fx-x0,ty=fy-y0;
+    for(let c=0;c<3;c++)val[k*3+c]=(v[(y0*nw+x0)*3+c]*(1-tx)+v[(y0*nw+x1)*3+c]*tx)*(1-ty)+(v[(y1*nw+x0)*3+c]*(1-tx)+v[(y1*nw+x1)*3+c]*tx)*ty;
+  }
+  return val;
+}
+function fill(rgba,mask,w,h,progress){
+  const full=new Float32Array(w*h*3);
+  for(let k=0;k<w*h;k++){full[k*3]=rgba[k*4];full[k*3+1]=rgba[k*4+1];full[k*3+2]=rgba[k*4+2]}
+  const s=Math.max(1,Math.sqrt(w*h/240000)),ww=Math.round(w/s),wh=Math.round(h/s);
+  const levels=[prepare(shrink(full,mask,w,h,ww,wh))];
+  if(!levels[0].sources.length)throw new Error("Too much is marked. Mark a smaller area so there's photo left to copy from.");
+  while(levels.length<7){
+    const a=levels[levels.length-1];if(Math.min(a.w,a.h)<48)break;
+    const b=prepare(shrink(a.img,a.mask,a.w,a.h,a.w>>1,a.h>>1));
+    if(b.sources.length<60)break;levels.push(b);
+  }
+  let prev=null,nnf,d;
+  for(let l=levels.length-1;l>=0;l--){
+    const L=levels[l],{w:lw,h:lh}=L;
+    nnf=new Int32Array(lw*lh).fill(-1);d=new Float32Array(lw*lh);
+    for(const p of L.targets){
+      let q=-1;
+      if(prev){
+        const x=p%lw,y=(p/lw)|0,cx=Math.min(prev.w-1,x>>1),cy=Math.min(prev.h-1,y>>1),c=prev.nnf[cy*prev.w+cx];
+        if(c>=0){const qx=(c%prev.w)*2+(x-cx*2),qy=((c/prev.w)|0)*2+(y-cy*2);if(qx>=0&&qy>=0&&qx<lw&&qy<lh&&L.valid[qy*lw+qx])q=qy*lw+qx}
+      }
+      nnf[p]=q>=0?q:pick(L);
+    }
+    if(prev){
+      for(const p of L.targets)if(L.mask[p])for(let c=0;c<3;c++)L.img[p*3+c]=L.img[nnf[p]*3+c];
+    }else onion(L);
+    const iters=l===0?4:Math.min(10,3+l*2);
+    for(let it=0;it<iters;it++){
+      for(const p of L.targets)d[p]=dist(L,p,nnf[p],Infinity);
+      search(L,nnf,d,0);search(L,nnf,d,1);
+      vote(L,nnf,d,l===0&&it===iters-1?.2:.7);
+      progress(1-(l+1-(it+1)/iters)/levels.length*(l?1:.9));
+    }
+    prev={nnf,w:lw,h:lh};
+  }
+  /* rebuild at full resolution by copying real pixels, so texture stays sharp */
+  const L=levels[0],sx=w/L.w,sy=h/L.h,sig=scaleOf(L,d,.5),out=new Float32Array(3);
+  function predict(x,y){
+    const lx=(x+.5)/sx-.5,ly=(y+.5)/sy-.5,cx=Math.round(lx),cy=Math.round(ly);let r=0,g=0,b=0,tw=0;
+    for(let j=cy-1;j<=cy+1;j++)for(let i=cx-1;i<=cx+1;i++){
+      if(i<0||j<0||i>=L.w||j>=L.h)continue;const p=j*L.w+i,q=nnf[p];if(q<0)continue;
+      const X=Math.round(x+((q%L.w)-i)*sx),Y=Math.round(y+(((q/L.w)|0)-j)*sy);
+      if(X<0||Y<0||X>=w||Y>=h)continue;const k=Y*w+X;if(mask[k])continue;
+      const wt=Math.exp(-((i-lx)**2+(j-ly)**2)*2.2-d[p]/sig)+1e-9;
+      r+=full[k*3]*wt;g+=full[k*3+1]*wt;b+=full[k*3+2]*wt;tw+=wt;
+    }
+    if(!tw){const k=Math.max(0,Math.min(L.h-1,cy))*L.w+Math.max(0,Math.min(L.w-1,cx));out[0]=L.img[k*3];out[1]=L.img[k*3+1];out[2]=L.img[k*3+2];return false}
+    out[0]=r/tw;out[1]=g/tw;out[2]=b/tw;return true;
+  }
+  const res=new Float32Array(w*h*3),diff=new Float32Array(w*h*3),know=new Float32Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const k=y*w+x;
+    if(mask[k]){predict(x,y);res[k*3]=out[0];res[k*3+1]=out[1];res[k*3+2]=out[2];continue}
+    const edge=(x>0&&mask[k-1])||(x<w-1&&mask[k+1])||(y>0&&mask[k-w])||(y<h-1&&mask[k+w]);
+    if(edge&&predict(x,y)){know[k]=1;for(let c=0;c<3;c++)diff[k*3+c]=Math.max(-28,Math.min(28,full[k*3+c]-out[c]))}
+  }
+  spread(diff,know,w,h);
+  const px=new Uint8ClampedArray(rgba);
+  for(let k=0;k<w*h;k++)if(mask[k])for(let c=0;c<3;c++)px[k*4+c]=res[k*3+c]+diff[k*3+c];
+  progress(1);
+  return px;
+}
+if(typeof self!=="undefined"&&self.postMessage)self.onmessage=e=>{
+  const{rgba,mask,w,h}=e.data;
+  try{const px=fill(rgba,mask,w,h,v=>self.postMessage({progress:v}));self.postMessage({px},[px.buffer])}
+  catch(err){self.postMessage({error:err.message})}
+};
+</script>
+
+<script type="text/js-worker" id="ai">
+const ORT="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.2/dist/";
+const MODEL="https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx";
+let session=null;
+async function getModel(){
+  let cache=null,hit=null;
+  try{cache=await caches.open("clean-plate-model");hit=await cache.match(MODEL)}catch(e){}
+  if(hit)return new Uint8Array(await hit.arrayBuffer());
+  const res=await fetch(MODEL);if(!res.ok)throw new Error("model download failed ("+res.status+")");
+  const total=+res.headers.get("content-length")||0,reader=res.body.getReader(),parts=[];let got=0;
+  for(;;){const{done,value}=await reader.read();if(done)break;parts.push(value);got+=value.length;
+    self.postMessage({text:"Downloading the AI model, "+Math.round(got/1e6)+" MB"+(total?" of "+Math.round(total/1e6):""),progress:total?got/total:0})}
+  const blob=new Blob(parts);
+  try{await cache.put(MODEL,new Response(blob))}catch(e){}
+  return new Uint8Array(await blob.arrayBuffer());
+}
+self.onmessage=async e=>{
+  try{
+    if(!session){
+      importScripts(ORT+"ort.min.js");
+      ort.env.wasm.wasmPaths=ORT;ort.env.wasm.numThreads=1;
+      const bytes=await getModel();
+      self.postMessage({text:"Starting the AI model"});
+      session=await ort.InferenceSession.create(bytes,{executionProviders:["wasm"]});
+    }
+    self.postMessage({text:"Removing. This can take a minute."});
+    const{image,mask}=e.data,[a,b]=session.inputNames;
+    const out=await session.run({[a]:new ort.Tensor("float32",image,[1,3,512,512]),[b]:new ort.Tensor("float32",mask,[1,1,512,512])});
+    const px=Float32Array.from(out[session.outputNames[0]].data);
+    self.postMessage({ai:px});
+  }catch(err){self.postMessage({error:err.message||String(err)})}
+};
+</script>
+
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const photo=$("photo"),marks=$("marks"),lasso=$("lasso"),board=$("board"),scroll=$("scroll"),ring=$("ring");
+const pctx=photo.getContext("2d",{willReadFrequently:true}),mctx=marks.getContext("2d",{willReadFrequently:true}),lctx=lasso.getContext("2d");
+const workerURL=URL.createObjectURL(new Blob([$("engine").textContent],{type:"text/javascript"}));
+let tool="brush",history=[],original=null,name="practice-picture",type="image/png",worker=null,drawing=null,marked=false,downloads=null;
+const say=t=>$("msg").textContent=t;
+const PENCIL="#e5261a";
+const aiURL=URL.createObjectURL(new Blob([$("ai").textContent],{type:"text/javascript"}));
+let aiWorker=null;
+/* the Claude preview blocks model downloads, so offer the AI model only on a normal web page */
+$("methodBox").hidden=!!window.claude?.use;
+const useAI=()=>!$("methodBox").hidden&&$("method").value==="ai";
+
+function setSize(w,h){for(const c of [photo,marks,lasso]){c.width=w;c.height=h}$("zoom").value=100;layout();$("info").textContent=w+" × "+h+" px"}
+function layout(){
+  const z=$("zoom").value/100,aw=scroll.clientWidth-28,ah=scroll.clientHeight-28;
+  if(!photo.width||aw<=0)return;
+  const f=Math.min(aw/photo.width,ah/photo.height)*z;
+  board.style.width=photo.width*f+"px";board.style.height=photo.height*f+"px";
+  $("zoomOut").textContent=$("zoom").value+"%";$("sizeOut").textContent=$("size").value;
+}
+new ResizeObserver(layout).observe(scroll);
+$("zoom").oninput=layout;$("size").oninput=layout;
+
+function buttons(){
+  $("undo").disabled=!history.length;$("peek").disabled=!history.length;$("remove").disabled=!marked;$("clear").disabled=!marked;
+}
+function clearMarks(){mctx.clearRect(0,0,marks.width,marks.height);marked=false;buttons()}
+
+/* drawing */
+const scale=()=>marks.width/marks.getBoundingClientRect().width;
+const point=e=>{const r=marks.getBoundingClientRect(),s=scale();return{x:(e.clientX-r.left)*s,y:(e.clientY-r.top)*s}};
+function stroke(a,b){
+  mctx.globalCompositeOperation=tool==="unmark"?"destination-out":"source-over";
+  mctx.strokeStyle=PENCIL;mctx.lineCap=mctx.lineJoin="round";mctx.lineWidth=$("size").value*scale();
+  mctx.beginPath();mctx.moveTo(a.x,a.y);mctx.lineTo(b.x+.01,b.y);mctx.stroke();
+  mctx.globalCompositeOperation="source-over";
+}
+marks.onpointerdown=e=>{
+  if(e.button>0||!$("busy").hidden)return;
+  e.preventDefault();marks.setPointerCapture(e.pointerId);
+  const p=point(e);drawing={last:p,path:[p],cx:e.clientX,cy:e.clientY};
+  if(tool==="brush"||tool==="unmark"){stroke(p,p);if(tool==="brush"){marked=true;buttons()}}
+};
+marks.onpointermove=e=>{
+  const brushy=tool==="brush"||tool==="unmark";
+  ring.hidden=!brushy||e.pointerType==="touch";
+  if(!ring.hidden){const d=$("size").value+"px";Object.assign(ring.style,{left:e.clientX+"px",top:e.clientY+"px",width:d,height:d})}
+  if(!drawing)return;
+  const p=point(e);
+  if(tool==="move"){scroll.scrollLeft-=e.clientX-drawing.cx;scroll.scrollTop-=e.clientY-drawing.cy;drawing.cx=e.clientX;drawing.cy=e.clientY}
+  else if(brushy)stroke(drawing.last,p);
+  else{
+    drawing.path.push(p);lctx.clearRect(0,0,lasso.width,lasso.height);
+    lctx.strokeStyle=PENCIL;lctx.lineWidth=3*scale();lctx.lineJoin="round";lctx.beginPath();
+    drawing.path.forEach((q,i)=>i?lctx.lineTo(q.x,q.y):lctx.moveTo(q.x,q.y));lctx.stroke();
+  }
+  drawing.last=p;
+};
+marks.onpointerup=marks.onpointercancel=()=>{
+  if(drawing&&tool==="lasso"&&drawing.path.length>2){
+    mctx.fillStyle=PENCIL;mctx.beginPath();drawing.path.forEach((q,i)=>i?mctx.lineTo(q.x,q.y):mctx.moveTo(q.x,q.y));mctx.closePath();mctx.fill();
+    marked=true;buttons();
+  }
+  lctx.clearRect(0,0,lasso.width,lasso.height);drawing=null;
+};
+marks.onpointerleave=()=>ring.hidden=true;
+document.querySelectorAll("[data-tool]").forEach(b=>b.onclick=()=>{
+  tool=b.dataset.tool;
+  document.querySelectorAll("[data-tool]").forEach(x=>x.setAttribute("aria-pressed",x===b));
+  marks.style.cursor=tool==="move"?"grab":"crosshair";
+});
+
+/* removal */
+function removeObject(){
+  if(!marked||worker||!$("busy").hidden)return;
+  const W=photo.width,H=photo.height,a=mctx.getImageData(0,0,W,H).data;
+  const raw=new Uint8Array(W*H);let x0=W,y0=H,x1=-1,y1=-1;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(a[(y*W+x)*4+3]>40){raw[y*W+x]=1;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  if(x1<0){clearMarks();say("Nothing is marked yet.");return}
+  const grow=Math.max(3,Math.round(Math.max(W,H)/300));
+  const pad=Math.max(90,Math.round(Math.max(x1-x0,y1-y0)*.9))+grow;
+  const cx=Math.max(0,x0-pad),cy=Math.max(0,y0-pad),cw=Math.min(W,x1+pad+1)-cx,ch=Math.min(H,y1+pad+1)-cy;
+  /* widen the marks a little so no rim of the object survives */
+  const tmp=new Uint8Array(cw*ch),mask=new Uint8Array(cw*ch);
+  for(let y=0;y<ch;y++){let last=-1e9;for(let x=0;x<cw;x++){if(raw[(y+cy)*W+x+cx])last=x;if(x-last<=grow)tmp[y*cw+x]=1}last=1e9;for(let x=cw-1;x>=0;x--){if(raw[(y+cy)*W+x+cx])last=x;if(last-x<=grow)tmp[y*cw+x]=1}}
+  for(let x=0;x<cw;x++){let last=-1e9;for(let y=0;y<ch;y++){if(tmp[y*cw+x])last=y;if(y-last<=grow)mask[y*cw+x]=1}last=1e9;for(let y=ch-1;y>=0;y--){if(tmp[y*cw+x])last=y;if(last-y<=grow)mask[y*cw+x]=1}}
+  /* if the object was only circled, count everything inside the ring too */
+  const open=new Uint8Array(cw*ch),stack=[];
+  const visit=k=>{if(!mask[k]&&!open[k]){open[k]=1;stack.push(k)}};
+  for(let x=0;x<cw;x++){visit(x);visit((ch-1)*cw+x)}
+  for(let y=0;y<ch;y++){visit(y*cw);visit(y*cw+cw-1)}
+  while(stack.length){const k=stack.pop(),x=k%cw;if(x>0)visit(k-1);if(x<cw-1)visit(k+1);if(k>=cw)visit(k-cw);if(k<cw*(ch-1))visit(k+cw)}
+  for(let k=0;k<cw*ch;k++)if(!open[k])mask[k]=1;
+  const before=pctx.getImageData(cx,cy,cw,ch);
+  $("busy").hidden=false;$("bar").value=0;$("busyText").textContent="Filling the gap…";say("");
+  const finish=(px,note)=>{
+    $("busy").hidden=true;
+    history.push({x:cx,y:cy,data:before});if(history.length>12)history.shift();
+    pctx.putImageData(new ImageData(px,cw,ch),cx,cy);
+    clearMarks();say(note||"Removed. Check the spot up close, and undo if it isn't right.");
+  };
+  const fail=t=>{$("busy").hidden=true;say(t)};
+  const quick=note=>{
+    const job={rgba:before.data,mask,w:cw,h:ch};
+    /* some previews refuse background workers; then do the work on the page itself */
+    const here=()=>setTimeout(()=>{
+      if($("busy").hidden)return;
+      try{finish(new Function($("engine").textContent.replace(/if\(typeof self[\s\S]*$/,"")+";return fill")()(job.rgba,mask,cw,ch,()=>{}),note)}
+      catch(e){fail(e.message)}
+    },60);
+    try{worker=new Worker(workerURL)}catch(e){here();return}
+    const done=()=>{worker.terminate();worker=null};
+    worker.onmessage=e=>{
+      if(e.data.progress!==undefined){$("bar").value=e.data.progress;return}
+      done();
+      if(e.data.error)fail(e.data.error);else finish(e.data.px,note);
+    };
+    worker.onerror=()=>{done();here()};
+    worker.postMessage(job);
+  };
+  if(useAI())smart(before,mask,cx,cy,cw,ch,finish,()=>quick("The AI model couldn't run here, so the quick method was used. Undo if it isn't right."));
+  else quick();
+}
+/* LaMa works on a 512 x 512 window around the marks */
+function smart(before,mask,cx,cy,cw,ch,finish,fallback){
+  const S=512,box=(w,h)=>{const c=document.createElement("canvas");c.width=w;c.height=h;return c};
+  let x0=cw,y0=ch,x1=0,y1=0;
+  for(let y=0;y<ch;y++)for(let x=0;x<cw;x++)if(mask[y*cw+x]){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  const side=Math.max(S,Math.round(Math.max(x1-x0,y1-y0)*1.8));
+  const sw=Math.min(side,photo.width),sh=Math.min(side,photo.height);
+  const sx=Math.max(0,Math.min(photo.width-sw,Math.round(cx+(x0+x1)/2-sw/2))),sy=Math.max(0,Math.min(photo.height-sh,Math.round(cy+(y0+y1)/2-sh/2)));
+  const small=box(S,S),sg=small.getContext("2d",{willReadFrequently:true});
+  sg.drawImage(photo,sx,sy,sw,sh,0,0,S,S);
+  const rgb=sg.getImageData(0,0,S,S).data,image=new Float32Array(3*S*S),m=new Float32Array(S*S);
+  for(let k=0;k<S*S;k++)for(let c=0;c<3;c++)image[c*S*S+k]=rgb[k*4+c]/255;
+  for(let y=0;y<ch;y++)for(let x=0;x<cw;x++)if(mask[y*cw+x]){
+    const X=Math.floor((x+cx-sx)*S/sw),Y=Math.floor((y+cy-sy)*S/sh);
+    if(X>=0&&Y>=0&&X<S&&Y<S)m[Y*S+X]=1;
+  }
+  const w=aiWorker||(aiWorker=new Worker(aiURL));worker=w;
+  const drop=()=>{w.terminate();aiWorker=worker=null;fallback()};
+  w.onmessage=e=>{
+    const d=e.data;
+    if(d.text){$("busyText").textContent=d.text;if(d.progress===undefined)$("bar").removeAttribute("value");else $("bar").value=d.progress;return}
+    if(d.error){console.error(d.error);drop();return}
+    worker=null;
+    let max=0;for(let i=0;i<d.ai.length;i+=97)max=Math.max(max,d.ai[i]);
+    const k255=max<=1.5?255:1,out=sg.createImageData(S,S);
+    for(let k=0;k<S*S;k++){for(let c=0;c<3;c++)out.data[k*4+c]=d.ai[c*S*S+k]*k255;out.data[k*4+3]=255}
+    sg.putImageData(out,0,0);
+    const big=box(cw,ch),bg=big.getContext("2d",{willReadFrequently:true});
+    bg.imageSmoothingQuality="high";bg.drawImage(small,sx-cx,sy-cy,sw,sh);
+    const got=bg.getImageData(0,0,cw,ch).data,px=new Uint8ClampedArray(before.data);
+    for(let k=0;k<cw*ch;k++)if(mask[k])for(let c=0;c<3;c++)px[k*4+c]=got[k*4+c];
+    finish(px);
+  };
+  w.onerror=drop;
+  w.postMessage({image,mask:m});
+}
+$("remove").onclick=removeObject;
+$("cancel").onclick=()=>{if(worker){if(worker===aiWorker)aiWorker=null;worker.terminate();worker=null}$("busy").hidden=true;say("Cancelled. Your marks are still there.")};
+$("undo").onclick=()=>{if(worker)return;const h=history.pop();if(h){pctx.putImageData(h.data,h.x,h.y);say("Undone.")}buttons()};
+$("clear").onclick=()=>{clearMarks();say("")};
+
+let held=null;
+function peek(on){
+  if(on&&!held&&history.length){held=pctx.getImageData(0,0,photo.width,photo.height);pctx.putImageData(original,0,0)}
+  else if(!on&&held){pctx.putImageData(held,0,0);held=null}
+}
+const pk=$("peek");
+pk.onpointerdown=()=>peek(true);pk.onpointerup=pk.onpointerleave=pk.onpointercancel=pk.onblur=()=>peek(false);
+pk.onkeydown=e=>{if(e.key===" "||e.key==="Enter")peek(true)};pk.onkeyup=()=>peek(false);
+
+/* files */
+function load(file){
+  if(!file)return;
+  if(file.type&&!file.type.startsWith("image/")){say("That isn't an image. Try a JPG or PNG.");return}
+  const url=URL.createObjectURL(file),img=new Image();
+  img.onload=()=>{
+    $("cancel").onclick();say("");
+    const f=Math.min(1,3600/Math.max(img.width,img.height));
+    setSize(Math.round(img.width*f),Math.round(img.height*f));
+    pctx.drawImage(img,0,0,photo.width,photo.height);
+    original=pctx.getImageData(0,0,photo.width,photo.height);history=[];clearMarks();
+    name=file.name.replace(/\.[^.]+$/,"")||"photo";type=file.type==="image/jpeg"?"image/jpeg":"image/png";
+    URL.revokeObjectURL(url);
+    say(f<1?"Large photo, resized to 3600 px on the long side.":"Now mark what you want gone.");
+  };
+  img.onerror=()=>{URL.revokeObjectURL(url);say("Your browser can't open that file. iPhone HEIC photos need to be saved as JPG first.")};
+  img.src=url;
+}
+$("open").onclick=()=>$("file").click();
+$("file").onchange=e=>{load(e.target.files[0]);e.target.value=""};
+addEventListener("dragover",e=>e.preventDefault());
+addEventListener("drop",e=>{e.preventDefault();load(e.dataTransfer.files[0])});
+addEventListener("paste",e=>{const f=[...e.clipboardData.files][0];if(f)load(f)});
+
+if(window.claude?.use)window.claude.use("downloads").then(d=>{downloads=d;if(!d)$("save").hidden=true});
+$("save").onclick=()=>{
+  peek(false);
+  photo.toBlob(async blob=>{
+    const filename=name+"-cleaned."+(type==="image/jpeg"?"jpg":"png");
+    if(window.claude?.use){
+      if(!downloads){say("Downloading isn't available in this view.");return}
+      try{await downloads.save({filename,data:blob})}catch(e){say("The download didn't go through.")}
+    }else{
+      const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=filename;document.body.append(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    }
+  },type,.95);
+};
+addEventListener("keydown",e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();$("undo").click()}
+  else if(e.key==="["||e.key==="]"){$("size").value=+$("size").value+(e.key==="["?-6:6);layout()}
+  else if(e.key==="Enter"&&e.target===document.body)removeObject();
+});
+
+/* a drawn practice picture: beach, sea and one stray traffic cone */
+function practice(){
+  setSize(1100,720);
+  let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  const g=pctx,grad=(y0,y1,a,b)=>{const l=g.createLinearGradient(0,y0,0,y1);l.addColorStop(0,a);l.addColorStop(1,b);return l};
+  g.fillStyle=grad(0,250,"#7fa9c9","#d5e3e8");g.fillRect(0,0,1100,250);
+  g.fillStyle=grad(250,380,"#356b7e","#6fa3a6");g.fillRect(0,250,1100,135);
+  for(let i=0;i<900;i++){const y=254+rnd()*120;g.fillStyle=rnd()<.5?"rgba(255,255,255,.16)":"rgba(10,50,70,.18)";g.fillRect(rnd()*1100,y,6+rnd()*(y-240)/3,1.5)}
+  g.fillStyle=grad(370,720,"#c3ab84","#d8c29a");g.beginPath();g.moveTo(0,385);
+  for(let x=0;x<=1120;x+=40)g.lineTo(x,378+Math.sin(x/90)*5+rnd()*3);g.lineTo(1100,720);g.lineTo(0,720);g.fill();
+  g.strokeStyle="rgba(255,255,255,.75)";g.lineWidth=5;g.beginPath();
+  for(let x=0;x<=1100;x+=20)g.lineTo(x,377+Math.sin(x/90)*5+rnd()*3);g.stroke();
+  for(let i=0;i<26000;i++){const y=390+rnd()*330,s=.6+(y-390)/330*2.4*rnd();g.fillStyle=["rgba(94,70,40,.34)","rgba(255,244,215,.42)","rgba(140,110,70,.3)"][i%3];g.fillRect(rnd()*1100,y,s,s)}
+  const poly=(c,p)=>{g.fillStyle=c;g.beginPath();p.forEach((q,i)=>i?g.lineTo(...q):g.moveTo(...q));g.closePath();g.fill()};
+  poly("rgba(70,48,25,.38)",[[560,585],[700,548],[724,560],[610,610]]);
+  poly("#a93418",[[488,578],[560,556],[638,578],[566,608]]);
+  poly("#d8471f",[[520,578],[554,438],[576,438],[612,578],[566,592]]);
+  poly("#f1efe8",[[536,512],[545,476],[586,476],[595,512]]);
+  poly("#b23a1a",[[566,438],[576,438],[612,578],[566,592]]);
+  poly("rgba(255,255,255,.55)",[[566,476],[586,476],[595,512],[566,514]]);
+  original=pctx.getImageData(0,0,1100,720);history=[];
+  mctx.fillStyle=mctx.strokeStyle=PENCIL;mctx.lineJoin="round";mctx.lineWidth=18;mctx.beginPath();
+  [[482,578],[528,562],[552,430],[578,430],[606,556],[704,542],[732,562],[612,616],[560,614]].forEach((q,i)=>i?mctx.lineTo(...q):mctx.moveTo(...q));
+  mctx.closePath();mctx.fill();mctx.stroke();marked=true;buttons();
+  say("Practice picture with the cone already marked. Press Remove it.");
+}
+practice();
+})();
+</script>
+</body>
+</html>
